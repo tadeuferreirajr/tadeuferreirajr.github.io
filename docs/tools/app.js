@@ -37,8 +37,8 @@ function drawAsset(){
  const {p,dates,r,symbol,name}=a,s=Q.stats(r,riskFree());
  const wantCompare=$('compareSpx').checked&&benchmarkSymbol();let cmp=null;
  if(wantCompare){if(cache.has(benchmarkSymbol()))cmp=benchmarkSeries(a);else fetchStock(benchmarkSymbol()).then(drawAsset).catch(()=>{$('compareSpx').checked=false;toast('S&P 500 history is unavailable.')})}
- const bs=cmp?Q.stats(cmp.benchR,riskFree()):null,short=(Date.parse(dates.at(-1))-Date.parse(dates[0]))/864e5<360;
- $('assetMetrics').innerHTML=metric('Annualized return',pct(s.cagr),bs?`S&P 500 ${pct(bs.cagr)}`:short?'Extrapolated from under 1 year':'Compound, dividends reinvested',s.cagr>=0?'positive':'negative')+metric('Annualized standard deviation',pct(s.vol),bs?`S&P 500 ${pct(bs.vol)}`:'Daily returns × √252')+metric('Sharpe ratio',num(s.sharpe),bs?`S&P 500 ${num(bs.sharpe)}`:'Excess return / standard deviation')+metric('Maximum drawdown',pct(s.drawdown),bs?`S&P 500 ${pct(bs.drawdown)}`:'Peak-to-trough loss in period','negative');
+ const short=(Date.parse(dates.at(-1))-Date.parse(dates[0]))/864e5<360;
+ $('assetMetrics').innerHTML=metric('Annualized return',pct(s.cagr),short?'Extrapolated from under 1 year':'Compound, dividends reinvested',s.cagr>=0?'positive':'negative')+metric('Annualized standard deviation',pct(s.vol),'Daily returns × √252')+metric('Sharpe ratio',num(s.sharpe),'Excess return / standard deviation')+metric('Maximum drawdown',pct(s.drawdown),'Peak-to-trough loss in period','negative');
  $('assetLegend').innerHTML=`<span><i style="background:${colors[0]}"></i>${esc(symbol)} · ${esc(name)}</span>`+(cmp?`<span><i style="background:${colors[2]}"></i>S&amp;P 500</span>`:'');
  $('priceTitle').textContent=cmp?'Total return, rebased to 100':'Price';$('pricePill').textContent=cmp?'Start = 100':'USD';
  if(cmp)lineChart('priceChart',[{values:cmp.asset,color:colors[0],width:2.5},{values:cmp.bench,color:colors[2],width:2}],{floor:0,format:x=>num(x,0),first:cmp.dates[0],last:cmp.dates.at(-1)});

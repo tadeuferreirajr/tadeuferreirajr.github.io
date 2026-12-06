@@ -24,5 +24,5 @@
 #stockResults li{display:flex;gap:10px;align-items:baseline;padding:9px 10px;border-radius:4px;cursor:pointer;font-size:14px;color:var(--text)}
 #stockResults li strong{min-width:56px}#stockResults li span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #stockResults li[aria-selected=true],#stockResults li:hover{background:#1b2c47}#stockResults li.none{color:var(--muted);cursor:default}
-.control-row label.check{display:flex;flex:0 0 auto;flex-direction:row;align-items:center;gap:8px;align-self:flex-end;padding:10px 4px;font-size:14px;color:var(--text);cursor:pointer}.control-row label.check input{width:auto;accent-color:var(--blue2)}
+.panel-tools{display:flex;align-items:center;gap:14px}label.check{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;white-space:nowrap}label.check input{width:auto;margin:0;accent-color:var(--blue2)}
 @media(max-width:760px){.stock-search{flex:1 1 100%}}
