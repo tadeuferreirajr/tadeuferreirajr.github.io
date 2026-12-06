@@ -65,7 +65,6 @@ function setTab(tab){if(!['assets','portfolio','risk','simulation'].includes(tab
 function populate(){
  data.source='S&P 500 market data';
  data.label=catalog?.legacy?'VTI + GLD only · S&P 500 ingestion pending':`${catalog.sp500_available}/${catalog.sp500_total} current S&P 500 securities · up to 20y`;
- $('sourceTitle').textContent=data.source;$('sourceDetail').textContent=data.label+` · through ${catalog.latest_date||rangeEnd} · not live`;
  $('dataError').hidden=true;weightControls();simResult=null;modelExplanation();setTab(active);
 }
 function buildBasket(){
@@ -127,13 +126,12 @@ $('weightControls').addEventListener('change',e=>{if(e.target.dataset.weight!==u
 $('equalWeights').addEventListener('click',()=>{weights=data.names.map(()=>100/data.names.length);weightControls();simResult=null;drawPortfolio()});$('applyMix').addEventListener('click',()=>{weights=bestMix.w.map(x=>Number((100*x).toFixed(3)));weightControls();simResult=null;drawPortfolio();toast('Best sampled historical Sharpe mix applied.');});
 ['confidence','riskValue'].forEach(id=>$(id).addEventListener('change',()=>{const v=Number($('riskValue').value);if(!Number.isFinite(v)||v<=0||v>1e9){$('riskValue').value=100000;toast('Portfolio value restored to $100,000.')}drawRisk()}));$('shockControls').addEventListener('input',e=>{if(e.target.dataset.shock===undefined)return;const v=Number(e.target.value);if(!Number.isFinite(v)||v< -100||v>500)return;shocks[Number(e.target.dataset.shock)]=v;drawStress()});$('shockControls').addEventListener('change',e=>{if(e.target.dataset.shock!==undefined)drawRisk()});
 $('simModel').addEventListener('change',()=>{modelExplanation();simResult=null;runSim()});['simCapital','simYears','simMu','simVol'].forEach(id=>$(id).addEventListener('change',runSim));$('runSimulation').addEventListener('click',()=>{simSeed++;runSim()});
-$('reloadDatabase').addEventListener('click',()=>loadDatabase(true));
 $('assetExport').addEventListener('click',()=>{const a=assetData();download('quant-lab-asset-returns.csv',csv([['Date','Asset','Simple return'],...a.r.map((v,i)=>[a.dates[i+1],a.symbol,v])]));});$('portfolioExport').addEventListener('click',()=>{const r=portfolioReturns(),s=Q.stats(r,riskFree()),h=Q.historical(r,.95);download('quant-lab-portfolio-report.csv',csv([['Metric','Value','Notes'],['Data source',data.source,data.label],['Dates',`${data.dates[0]} / ${data.dates.at(-1)}`,'Daily observations assumed'],...data.names.map((name,i)=>['Weight: '+name,normalized()[i],'Normalized allocation']),['Total return',s.total,'Constant daily weights'],['Annualized volatility',s.vol,'252 observations per year'],['Sharpe',s.sharpe,'Annual risk-free rate '+riskFree()],['Maximum drawdown',s.drawdown,''],['Historical VaR 95%',h.var,'Nearest rank; one-observation horizon'],['Expected shortfall 95%',h.es,'Average at or below cutoff'],['Limitations','No transaction costs, taxes, slippage or FX conversion','Educational analysis']]));toast('Portfolio report exported.')});
 function methods(){$('methodsDialog').showModal()}$('methodsBtn').addEventListener('click',methods);$('editorialMethod').addEventListener('click',methods);$('closeMethods').addEventListener('click',()=>$('methodsDialog').close());$('methodsDialog').addEventListener('click',e=>{if(e.target===$('methodsDialog')){const b=$('methodsDialog').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('methodsDialog').close()}});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(active==='assets')drawAsset();if(active==='portfolio')drawPortfolio();if(active==='risk')drawRisk();if(active==='simulation')drawSim()},150)});active=location.hash.slice(1)||'assets';setTab(active);
 
 async function loadDatabase(notify=false){
- const attempt=++loadAttempt,button=$('reloadDatabase'),previous=notify&&currentStock?{symbol:currentStock.symbol,basket:[...basket],weights:[...weights],shocks:[...shocks],start:rangeStart,end:rangeEnd}:null;if(notify)cache.clear();button.disabled=true;button.textContent='Loading…';
+ const attempt=++loadAttempt,previous=notify&&currentStock?{symbol:currentStock.symbol,basket:[...basket],weights:[...weights],shocks:[...shocks],start:rangeStart,end:rangeEnd}:null;if(notify)cache.clear();
  try{
   const response=await fetch('./data/catalog.json?v='+Date.now());if(!response.ok)throw Error('Market catalog unavailable');const next=await response.json();
   next.latest_date=next.assets.filter(a=>a.available).map(a=>a.last_date).sort().at(-1);if(!next.latest_date)throw Error('No securities available in database');
@@ -152,7 +150,7 @@ async function loadDatabase(notify=false){
    catalog={legacy:true,source:'Existing adjusted-price snapshot',latest_date:legacy.dates.at(-1),assets:legacy.names.map(symbol=>({symbol,name:symbol,available:true,last_date:legacy.dates.at(-1)}))};
    basket=legacy.names;currentStock=cache.get(basket[0]);weights=[60,40];shocks=[-20,8];rangeEnd=catalog.latest_date;rangeStart=Q.periodStart(rangeEnd,'1y');$('dateStart').value=rangeStart;$('dateEnd').value=rangeEnd;showSelected();buildBasket();populate();$('dataError').textContent='The S&P 500 database is being prepared. Only the existing VTI/GLD adjusted-price snapshot is available.';$('dataError').hidden=false;
   }catch(e){$('dataError').textContent='The market database could not be loaded. Please try Reload database.';$('dataError').hidden=false;}
- }finally{button.disabled=false;button.textContent='Reload database';}
+ }finally{}
 }
 loadDatabase();
 
