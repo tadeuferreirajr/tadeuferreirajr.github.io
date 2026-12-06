@@ -97,7 +97,8 @@ def main():
     try: start=end.replace(year=end.year-20)
     except ValueError: start=end.replace(year=end.year-20,day=28)
     timestamp=datetime.now(timezone.utc).isoformat(); assets=universe()
-    assets += [dict(symbol='VTI',display_symbol='VTI',name='Vanguard Total Stock Market ETF',sector='ETF',sp500=False), dict(symbol='GLD',display_symbol='GLD',name='SPDR Gold Shares',sector='ETF',sp500=False)]
+    assets += [dict(symbol='VTI',display_symbol='VTI',name='Vanguard Total Stock Market ETF',sector='ETF',sp500=False), dict(symbol='GLD',display_symbol='GLD',name='SPDR Gold Shares',sector='ETF',sp500=False),
+               dict(symbol='SPY',display_symbol='SPY',name='S&P 500 (total return)',sector='Benchmark',sp500=False)]
     db=connect();db.execute('UPDATE assets SET sp500=0')
     for a in assets:
         db.execute('INSERT INTO assets(symbol,name,sector,sp500) VALUES (?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET name=excluded.name,sector=excluded.sector,sp500=excluded.sp500',(a['symbol'],a['name'],a['sector'],a['sp500']))

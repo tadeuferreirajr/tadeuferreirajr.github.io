@@ -3,7 +3,7 @@ const Q=Quant,$=id=>document.getElementById(id),colors=['#73a8ff','#65d4bd','#d9
 const pct=(x,d=1)=>Number.isFinite(x)?(100*x).toFixed(d)+'%':'—',num=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',money=x=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(x);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let loadAttempt=0,catalog=null,currentStock=null,basket=[],cache=new Map(),rangeStart='',rangeEnd='';
-let data={names:[],dates:[],prices:[],demo:false,source:'Yahoo Finance via yfinance',label:''},weights=[],shocks=[],active='assets',bestMix=null,simResult=null,simSettings=null,simSeed=9;
+let data={names:[],dates:[],prices:[],demo:false,source:'Market data',label:''},weights=[],shocks=[],active='assets',bestMix=null,simResult=null,simSettings=null,simSeed=9;
 const rr=()=>data.prices.map(Q.returns),normalized=()=>{const s=weights.reduce((a,b)=>a+b,0);return weights.map(x=>x/s)},portfolioReturns=()=>Q.portfolio(rr(),normalized()),riskFree=()=>Number($('rf').value)/100;
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,3800)}
 function download(name,content,type='text/csv'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
@@ -21,18 +21,29 @@ function lineChart(id,series,{format=x=>num(x,0),first='',last='',band=null,zero
 function histChart(id,values,cutoff=null){if(id==='histChart')return normalHistogram(id,values);const{el,w,h}=dimensions(id),l=39,r=12,t=15,b=31,pw=w-l-r,ph=h-t-b,n=28,min=Math.min(...values),max=Math.max(...values),span=max-min||.01,bins=Array(n).fill(0);for(const v of values)bins[Math.min(n-1,Math.floor((v-min)/span*n))]++;const peak=Math.max(...bins),bw=pw/n;let html='';for(let i=0;i<4;i++){const val=Math.round(peak*i/3),yy=t+ph*(1-val/peak);html+=`<line x1="${l}" x2="${w-r}" y1="${yy}" y2="${yy}" stroke="#243148"/><text x="${l-8}" y="${yy+4}" fill="#91a3bd" font-size="10" text-anchor="end">${val}</text>`}bins.forEach((count,i)=>{const ht=count/peak*ph,v=min+span*(i+.5)/n;html+=`<rect x="${l+i*bw+1}" y="${t+ph-ht}" width="${Math.max(1,bw-2)}" height="${ht}" rx="1" fill="${cutoff!==null&&v<=cutoff?'#f09291':'#73a8ff'}" opacity=".8"><title>${pct(min+span*i/n,2)} to ${pct(min+span*(i+1)/n,2)}: ${count} observations</title></rect>`});for(let i=0;i<3;i++)html+=`<text x="${l+pw*i/2}" y="${h-7}" fill="#91a3bd" font-size="10" text-anchor="${i===0?'start':i===2?'end':'middle'}">${pct(min+span*i/2,1)}</text>`;el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Distribution of daily returns">${html}</svg>`}
 function assetData(){
  if(!currentStock)return null;const indexes=currentStock.dates.map((d,i)=>d>=rangeStart&&d<=rangeEnd?i:-1).filter(i=>i>=0);
- const dates=indexes.map(i=>currentStock.dates[i]),adjusted=indexes.map(i=>currentStock.adjusted_close[i]),p=indexes.map(i=>currentStock[$('priceBasis').value][i]);
+ const dates=indexes.map(i=>currentStock.dates[i]),adjusted=indexes.map(i=>currentStock.adjusted_close[i]),p=indexes.map(i=>currentStock.close[i]);
  return{symbol:currentStock.symbol,name:currentStock.name,dates,p,adjusted,r:Q.returns(adjusted),n:dates.length};
+}
+const benchmarkSymbol=()=>catalog?.assets?.find(a=>a.sector==='Benchmark'&&a.available)?.symbol||null;
+function benchmarkSeries(a){
+ const b=cache.get(benchmarkSymbol());if(!b)return null;const m=new Map(b.dates.map((d,i)=>[d,b.adjusted_close[i]])),idx=[];
+ a.dates.forEach((d,i)=>{if(m.has(d))idx.push(i)});if(idx.length<3)return null;
+ const dates=idx.map(i=>a.dates[i]),asset=idx.map(i=>a.adjusted[i]),bench=dates.map(d=>m.get(d)),rebase=v=>v.map(x=>100*x/v[0]);
+ return{dates,asset:rebase(asset),bench:rebase(bench),assetR:Q.returns(asset),benchR:Q.returns(bench)};
 }
 function drawAsset(){
  const a=assetData();if(!a)return;
  if(a.r.length<2){$('assetMetrics').innerHTML='';['priceChart','histChart','returnsChart','volChart'].forEach(id=>$(id).innerHTML='<p class="empty-chart">Not enough observations in this period.</p>');$('assetPriceNote').textContent='Choose dates within this security’s available history.';return}
  const {p,dates,r,symbol,name}=a,s=Q.stats(r,riskFree());
- $('assetMetrics').innerHTML=metric('Total adjusted return',pct(s.total),'Dividends and splits adjusted',s.total>=0?'positive':'negative')+metric('Annualized volatility',pct(s.vol),'Selected daily return sample × √252')+metric('Sharpe ratio',num(s.sharpe),'Arithmetic excess return / risk')+metric('Maximum drawdown',pct(s.drawdown),'Selected-period peak-to-trough loss','negative');
- $('assetLegend').innerHTML=`<span><i style="background:${colors[0]}"></i>${esc(symbol)} · ${esc(name)}</span>`;
- $('priceTitle').textContent=$('priceBasis').value==='close'?'Closing price':'Dividend-adjusted close';
- lineChart('priceChart',[{values:p,color:colors[0],width:2.5}],{floor:0,format:x=>'$'+num(x,x<10?2:0),first:dates[0],last:dates.at(-1)});
- $('assetPriceNote').textContent=`${symbol} · USD · ${dates[0]} to ${dates.at(-1)} · ${r.length} daily returns. Available history begins ${currentStock.dates[0]}.`;
+ const wantCompare=$('compareSpx').checked&&benchmarkSymbol();let cmp=null;
+ if(wantCompare){if(cache.has(benchmarkSymbol()))cmp=benchmarkSeries(a);else fetchStock(benchmarkSymbol()).then(drawAsset).catch(()=>{$('compareSpx').checked=false;toast('S&P 500 history is unavailable.')})}
+ const bs=cmp?Q.stats(cmp.benchR,riskFree()):null,short=(Date.parse(dates.at(-1))-Date.parse(dates[0]))/864e5<360;
+ $('assetMetrics').innerHTML=metric('Annualized return',pct(s.cagr),bs?`S&P 500 ${pct(bs.cagr)}`:short?'Extrapolated from under 1 year':'Compound, dividends reinvested',s.cagr>=0?'positive':'negative')+metric('Annualized standard deviation',pct(s.vol),bs?`S&P 500 ${pct(bs.vol)}`:'Daily returns × √252')+metric('Sharpe ratio',num(s.sharpe),bs?`S&P 500 ${num(bs.sharpe)}`:'Excess return / standard deviation')+metric('Maximum drawdown',pct(s.drawdown),bs?`S&P 500 ${pct(bs.drawdown)}`:'Peak-to-trough loss in period','negative');
+ $('assetLegend').innerHTML=`<span><i style="background:${colors[0]}"></i>${esc(symbol)} · ${esc(name)}</span>`+(cmp?`<span><i style="background:${colors[2]}"></i>S&amp;P 500</span>`:'');
+ $('priceTitle').textContent=cmp?'Total return, rebased to 100':'Price';$('pricePill').textContent=cmp?'Start = 100':'USD';
+ if(cmp)lineChart('priceChart',[{values:cmp.asset,color:colors[0],width:2.5},{values:cmp.bench,color:colors[2],width:2}],{floor:0,format:x=>num(x,0),first:cmp.dates[0],last:cmp.dates.at(-1)});
+ else lineChart('priceChart',[{values:p,color:colors[0],width:2.5}],{floor:0,format:x=>'$'+num(x,x<10?2:0),first:dates[0],last:dates.at(-1)});
+ $('assetPriceNote').textContent=cmp?`${symbol} vs S&P 500 · ${cmp.dates[0]} to ${cmp.dates.at(-1)} · common trading days.`:`${symbol} · USD · ${dates[0]} to ${dates.at(-1)} · closing price, split-adjusted.`;
  histChart('histChart',r);
  $('distributionNote').textContent=`Density scale · fitted normal: daily μ ${pct(Q.mean(r),3)}, sample σ ${pct(Q.std(r),2)} · returns use dividend-adjusted prices.`;
  lineChart('returnsChart',[{values:r,color:colors[0],width:1}],{format:x=>pct(x,0),first:dates[1],last:dates.at(-1),zero:true});
@@ -52,7 +63,7 @@ function drawSim(){if(!simResult)return;const z=simResult,s=simSettings;$('simMe
 function updateHeader(){if(!currentStock)return;const sim=active==='simulation';$('period').textContent=sim?'600 paths · 252 steps / year':`${data.dates[0]} — ${data.dates.at(-1)}`;}
 function setTab(tab){if(!['assets','portfolio','risk','simulation'].includes(tab))tab='assets';active=tab;document.querySelectorAll('.workspace').forEach(el=>el.hidden=el.id!==tab);document.querySelectorAll('.tool-nav .nav').forEach(el=>{el.classList.toggle('active',el.dataset.tab===tab);el.setAttribute('aria-current',el.dataset.tab===tab?'page':'false')});const info={assets:['Asset explorer','Look beyond the headline return.'],portfolio:['Portfolio builder','Find the balance. Understand the trade-offs.'],risk:['Risk laboratory','Explore the losses that averages can hide.'],simulation:['Scenario simulator','Make uncertainty part of the analysis.']};$('sectionTitle').textContent=info[tab][0];$('sectionDesc').textContent=info[tab][1];updateHeader();if(!currentStock)return;if(tab!=='assets'&&data.dates.length<3){['portfolioMetrics','riskMetrics','simMetrics'].forEach(id=>$(id).innerHTML='<p class="empty-chart">Too few shared observations. Choose a wider period.</p>');['portfolioChart','correlations','contributions','frontierChart','drawdownChart','riskHist','simulationChart'].forEach(id=>$(id).innerHTML='');$('applyMix').disabled=true;toast('The portfolio has too few shared observations in this period. Choose a wider range.');return}$('applyMix').disabled=false;if(tab==='assets')drawAsset();if(tab==='portfolio')drawPortfolio();if(tab==='risk')drawRisk();if(tab==='simulation'){if(!simResult)runSim();else drawSim()}history.replaceState(null,'','#'+tab);}
 function populate(){
- data.source=catalog?.source||'Repository adjusted-price snapshot';
+ data.source='S&P 500 market data';
  data.label=catalog?.legacy?'VTI + GLD only · S&P 500 ingestion pending':`${catalog.sp500_available}/${catalog.sp500_total} current S&P 500 securities · up to 20y`;
  $('sourceTitle').textContent=data.source;$('sourceDetail').textContent=data.label+` · through ${catalog.latest_date||rangeEnd} · not live`;
  $('dataError').hidden=true;weightControls();simResult=null;modelExplanation();setTab(active);
@@ -67,19 +78,28 @@ function applyRange(preset=false){
  if(!start||!end||start>end){toast('Choose a valid start date on or before the end date.');return}
  rangeStart=start;rangeEnd=end;$('dateStart').value=start;$('dateEnd').value=end;buildBasket();populate();
 }
+let matches=[],activeOpt=-1;
+const stockLabel=s=>`${s.display_symbol||s.symbol} · ${s.name}`;
+function setActive(i){const items=[...$('stockResults').querySelectorAll('li[data-symbol]')];activeOpt=items.length?(i+items.length)%items.length:-1;items.forEach((li,k)=>li.setAttribute('aria-selected',k===activeOpt));const li=items[activeOpt];if(li){$('stockSearch').setAttribute('aria-activedescendant',li.id);li.scrollIntoView({block:'nearest'})}else $('stockSearch').removeAttribute('aria-activedescendant')}
+function closeResults(){$('stockResults').hidden=true;$('stockSearch').setAttribute('aria-expanded','false');activeOpt=-1}
 function renderCatalog(){
- const q=$('stockSearch').value.trim().toLowerCase(),filtered=(catalog?.assets||[]).filter(a=>!q||`${a.display_symbol||a.symbol} ${a.name}`.toLowerCase().includes(q));
- $('assetSelect').innerHTML=filtered.length?'<option value="" disabled selected>Choose a company</option>'+filtered.map(a=>`<option value="${esc(a.symbol)}" ${a.available?'':'disabled'}>${esc(a.display_symbol||a.symbol)} · ${esc(a.name)}${a.available?'':' — unavailable'}</option>`).join(''):'<option disabled>No matching companies</option>';
- if(filtered.some(a=>a.symbol===currentStock?.symbol))$('assetSelect').value=currentStock.symbol;
+ const box=$('stockResults'),q=$('stockSearch').value.trim().toLowerCase();
+ if(!q||!catalog){closeResults();matches=[];return}
+ const score=a=>{const t=(a.display_symbol||a.symbol).toLowerCase(),n=a.name.toLowerCase();return t===q?0:t.startsWith(q)?1:n.startsWith(q)?2:n.split(/\s+/).some(w=>w.startsWith(q))?3:t.includes(q)||n.includes(q)?4:9};
+ matches=(catalog.assets||[]).filter(a=>a.available&&a.sector!=='Benchmark').map(a=>[score(a),a]).filter(x=>x[0]<9).sort((x,y)=>x[0]-y[0]||x[1].name.localeCompare(y[1].name)).slice(0,8).map(x=>x[1]);
+ box.innerHTML=matches.length?matches.map((a,i)=>`<li role="option" id="stockOpt${i}" data-symbol="${esc(a.symbol)}" aria-selected="false"><strong>${esc(a.display_symbol||a.symbol)}</strong><span>${esc(a.name)}</span></li>`).join(''):'<li class="none">No matching company</li>';
+ box.hidden=false;$('stockSearch').setAttribute('aria-expanded','true');activeOpt=-1;
 }
+function pickStock(symbol){const s=catalog.assets.find(a=>a.symbol===symbol);if(!s)return;$('stockSearch').value=stockLabel(s);closeResults();$('stockSearch').blur();chooseStock(symbol)}
+function showSelected(){const s=currentStock&&(catalog?.assets||[]).find(a=>a.symbol===currentStock.symbol);$('stockSearch').value=s?stockLabel(s):currentStock?currentStock.symbol:'';$('compareWrap').hidden=!benchmarkSymbol();if(!benchmarkSymbol())$('compareSpx').checked=false}
 async function fetchStock(symbol){
  if(cache.has(symbol))return cache.get(symbol);const response=await fetch(`./data/prices/${encodeURIComponent(symbol)}.json`);if(!response.ok)throw Error('Daily history is unavailable for this security.');
  const payload=await response.json();if(!payload.dates||payload.dates.length<2||payload.close.length!==payload.dates.length||payload.adjusted_close.length!==payload.dates.length)throw Error('Invalid history in the database.');cache.set(symbol,payload);return payload;
 }
 async function chooseStock(symbol){
- const attempt=++loadAttempt;$('assetSelect').disabled=true;
- try{const stock=await fetchStock(symbol);if(attempt!==loadAttempt)return;currentStock=stock;$('priceBasis').options[0].disabled=stock.close_available===false;if(stock.close_available===false)$('priceBasis').value='adjusted_close';drawAsset();}
- catch(e){toast(e.message)}finally{$('assetSelect').disabled=false}
+ const attempt=++loadAttempt;
+ try{const stock=await fetchStock(symbol);if(attempt!==loadAttempt)return;currentStock=stock;drawAsset();}
+ catch(e){toast(e.message)}finally{}
 }
 function normalHistogram(id,values){
  const {el,w,h}=dimensions(id),d=Q.distribution(values),l=48,r=12,t=15,b=32,pw=w-l-r,ph=h-t-b,peak=Math.max(...d.density,...d.normal.map(v=>v.y))*1.08,bw=pw/d.bins.length,x=v=>l+(v-d.min)/(d.max-d.min)*pw,y=v=>t+ph*(1-v/peak);let html='';
@@ -91,9 +111,13 @@ function normalHistogram(id,values){
  el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Daily return probability density compared with a fitted normal distribution">${html}</svg>`;
 }
 function changeWeights(index,value){if(!Number.isFinite(value)||value<0||value>100){toast('Use weights between 0 and 100.');weightControls();return}weights[index]=value;if(weights.every(x=>x===0)){weights=data.names.map(()=>100/data.names.length);toast('A portfolio needs an allocation. Equal weights restored.')}weightControls();simResult=null;if(active==='portfolio')drawPortfolio();if(active==='risk')drawRisk();}
-document.querySelectorAll('.tool-nav .nav').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));window.addEventListener('hashchange',()=>setTab(location.hash.slice(1)));$('assetSelect').addEventListener('change',()=>chooseStock($('assetSelect').value));
+document.querySelectorAll('.tool-nav .nav').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));window.addEventListener('hashchange',()=>setTab(location.hash.slice(1)));
 $('stockSearch').addEventListener('input',renderCatalog);
-$('priceBasis').addEventListener('change',drawAsset);
+$('stockSearch').addEventListener('focus',e=>{e.target.select();renderCatalog()});
+$('stockSearch').addEventListener('blur',()=>{setTimeout(()=>{closeResults();showSelected()},120)});
+$('stockSearch').addEventListener('keydown',e=>{if($('stockResults').hidden&&e.key!=='ArrowDown')return;if(e.key==='ArrowDown'){e.preventDefault();if($('stockResults').hidden)renderCatalog();setActive(activeOpt+1)}else if(e.key==='ArrowUp'){e.preventDefault();setActive(activeOpt-1)}else if(e.key==='Enter'){e.preventDefault();const m=matches[Math.max(0,activeOpt)];if(m)pickStock(m.symbol)}else if(e.key==='Escape'){closeResults();showSelected()}});
+$('stockResults').addEventListener('mousedown',e=>{const li=e.target.closest('li[data-symbol]');if(li){e.preventDefault();pickStock(li.dataset.symbol)}});
+$('compareSpx').addEventListener('change',drawAsset);
 $('rf').addEventListener('change',()=>{if(!Number.isFinite(Number($('rf').value))||Number($('rf').value)<-10||Number($('rf').value)>30){$('rf').value=4;toast('Risk-free rate restored to 4%.')}if(active==='assets')drawAsset();if(active==='portfolio')drawPortfolio()});
 $('periodSelect').addEventListener('change',()=>{if($('periodSelect').value==='custom')return;$('dateEnd').value=catalog?.latest_date||rangeEnd;applyRange(true)});
 ['dateStart','dateEnd'].forEach(id=>$(id).addEventListener('change',()=>{$('periodSelect').value='custom'}));
@@ -104,7 +128,7 @@ $('equalWeights').addEventListener('click',()=>{weights=data.names.map(()=>100/d
 ['confidence','riskValue'].forEach(id=>$(id).addEventListener('change',()=>{const v=Number($('riskValue').value);if(!Number.isFinite(v)||v<=0||v>1e9){$('riskValue').value=100000;toast('Portfolio value restored to $100,000.')}drawRisk()}));$('shockControls').addEventListener('input',e=>{if(e.target.dataset.shock===undefined)return;const v=Number(e.target.value);if(!Number.isFinite(v)||v< -100||v>500)return;shocks[Number(e.target.dataset.shock)]=v;drawStress()});$('shockControls').addEventListener('change',e=>{if(e.target.dataset.shock!==undefined)drawRisk()});
 $('simModel').addEventListener('change',()=>{modelExplanation();simResult=null;runSim()});['simCapital','simYears','simMu','simVol'].forEach(id=>$(id).addEventListener('change',runSim));$('runSimulation').addEventListener('click',()=>{simSeed++;runSim()});
 $('reloadDatabase').addEventListener('click',()=>loadDatabase(true));
-$('assetExport').addEventListener('click',()=>{const a=assetData();download('quant-lab-asset-returns.csv',csv([['Date','Asset','Simple return','Source'],...a.r.map((v,i)=>[a.dates[i+1],a.symbol,v,data.source])]));});$('portfolioExport').addEventListener('click',()=>{const r=portfolioReturns(),s=Q.stats(r,riskFree()),h=Q.historical(r,.95);download('quant-lab-portfolio-report.csv',csv([['Metric','Value','Notes'],['Data source',data.source,data.label],['Dates',`${data.dates[0]} / ${data.dates.at(-1)}`,'Daily observations assumed'],...data.names.map((name,i)=>['Weight: '+name,normalized()[i],'Normalized allocation']),['Total return',s.total,'Constant daily weights'],['Annualized volatility',s.vol,'252 observations per year'],['Sharpe',s.sharpe,'Annual risk-free rate '+riskFree()],['Maximum drawdown',s.drawdown,''],['Historical VaR 95%',h.var,'Nearest rank; one-observation horizon'],['Expected shortfall 95%',h.es,'Average at or below cutoff'],['Limitations','No transaction costs, taxes, slippage or FX conversion','Educational analysis']]));toast('Portfolio report exported.')});
+$('assetExport').addEventListener('click',()=>{const a=assetData();download('quant-lab-asset-returns.csv',csv([['Date','Asset','Simple return'],...a.r.map((v,i)=>[a.dates[i+1],a.symbol,v])]));});$('portfolioExport').addEventListener('click',()=>{const r=portfolioReturns(),s=Q.stats(r,riskFree()),h=Q.historical(r,.95);download('quant-lab-portfolio-report.csv',csv([['Metric','Value','Notes'],['Data source',data.source,data.label],['Dates',`${data.dates[0]} / ${data.dates.at(-1)}`,'Daily observations assumed'],...data.names.map((name,i)=>['Weight: '+name,normalized()[i],'Normalized allocation']),['Total return',s.total,'Constant daily weights'],['Annualized volatility',s.vol,'252 observations per year'],['Sharpe',s.sharpe,'Annual risk-free rate '+riskFree()],['Maximum drawdown',s.drawdown,''],['Historical VaR 95%',h.var,'Nearest rank; one-observation horizon'],['Expected shortfall 95%',h.es,'Average at or below cutoff'],['Limitations','No transaction costs, taxes, slippage or FX conversion','Educational analysis']]));toast('Portfolio report exported.')});
 function methods(){$('methodsDialog').showModal()}$('methodsBtn').addEventListener('click',methods);$('editorialMethod').addEventListener('click',methods);$('closeMethods').addEventListener('click',()=>$('methodsDialog').close());$('methodsDialog').addEventListener('click',e=>{if(e.target===$('methodsDialog')){const b=$('methodsDialog').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('methodsDialog').close()}});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(active==='assets')drawAsset();if(active==='portfolio')drawPortfolio();if(active==='risk')drawRisk();if(active==='simulation')drawSim()},150)});active=location.hash.slice(1)||'assets';setTab(active);
 
@@ -119,14 +143,14 @@ async function loadDatabase(notify=false){
   catalog=next;basket=initial;currentStock=cache.get(first.symbol);weights=previous?basket.map(symbol=>previous.weights[previous.basket.indexOf(symbol)]||0):basket.length===2?[60,40]:[100];if(weights.every(w=>w===0))weights=basket.map(()=>100/basket.length);shocks=previous?basket.map(symbol=>previous.shocks[previous.basket.indexOf(symbol)]??-10):basket.map((_,i)=>i===0?-20:8);
   rangeEnd=previous&&$('periodSelect').value==='custom'?previous.end:next.latest_date;rangeStart=previous&&$('periodSelect').value==='custom'?previous.start:Q.periodStart(rangeEnd,$('periodSelect').value==='custom'?'1y':$('periodSelect').value);
   $('dateStart').value=rangeStart;$('dateEnd').value=rangeEnd;$('dateEnd').max=next.latest_date;$('dateStart').max=next.latest_date;
-  renderCatalog();$('priceBasis').options[0].disabled=false;buildBasket();populate();if(notify)toast('Database reloaded.');
+  showSelected();buildBasket();populate();if(notify)toast('Database reloaded.');
  }catch(error){
   if(attempt!==loadAttempt)return;
   try{
    const response=await fetch('./data/daily-prices.csv');if(!response.ok)throw error;const legacy=Q.parseCSV(await response.text());
    legacy.names.forEach((symbol,i)=>cache.set(symbol,{symbol,name:symbol,dates:legacy.dates,close:legacy.prices[i],adjusted_close:legacy.prices[i],close_available:false}));
    catalog={legacy:true,source:'Existing adjusted-price snapshot',latest_date:legacy.dates.at(-1),assets:legacy.names.map(symbol=>({symbol,name:symbol,available:true,last_date:legacy.dates.at(-1)}))};
-   basket=legacy.names;currentStock=cache.get(basket[0]);weights=[60,40];shocks=[-20,8];rangeEnd=catalog.latest_date;rangeStart=Q.periodStart(rangeEnd,'1y');$('dateStart').value=rangeStart;$('dateEnd').value=rangeEnd;renderCatalog();$('priceBasis').value='adjusted_close';$('priceBasis').options[0].disabled=true;buildBasket();populate();$('dataError').textContent='The S&P 500 database is being prepared. Only the existing VTI/GLD adjusted-price snapshot is available.';$('dataError').hidden=false;
+   basket=legacy.names;currentStock=cache.get(basket[0]);weights=[60,40];shocks=[-20,8];rangeEnd=catalog.latest_date;rangeStart=Q.periodStart(rangeEnd,'1y');$('dateStart').value=rangeStart;$('dateEnd').value=rangeEnd;showSelected();buildBasket();populate();$('dataError').textContent='The S&P 500 database is being prepared. Only the existing VTI/GLD adjusted-price snapshot is available.';$('dataError').hidden=false;
   }catch(e){$('dataError').textContent='The market database could not be loaded. Please try Reload database.';$('dataError').hidden=false;}
  }finally{button.disabled=false;button.textContent='Reload database';}
 }
