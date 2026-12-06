@@ -29,3 +29,15 @@ console.log('Passed: calendar period boundaries, leap years, histogram density a
 
 {const rv=Q.rollingVol([.01,-.01,.01,-.01],2);assert.equal(rv.length,4);assert.equal(rv[0],null);near(rv[1],Math.sqrt(.0002)*Math.sqrt(252),1e-9);
 const ew=Q.ewmaVol(Array(40).fill(.01));assert.equal(ew.length,40);assert.equal(ew[19],null);near(ew.at(-1)**2/252,(1-.94**20)*1e-4,1e-12);console.log('Passed: rolling and EWMA volatility.')}
+
+// Orthogonal shocks give a closed-form two-asset frontier to compare against.
+const x=[1,-1,1,-1],y=[1,1,-1,-1],ra=x.map(z=>.0003+.01*z),rb=y.map(z=>.0007+.02*z),ef=Q.efficientFrontier([ra,rb],.02);
+const va=Q.variance(ra)*252,vb=Q.variance(rb)*252,wa=vb/(va+vb);
+near(ef.minVariance.w[0],wa,1e-7);near(ef.minVariance.vol,Math.sqrt(va*vb/(va+vb)),1e-8);
+assert.equal(ef.points.length,81);
+for(const p of ef.points){near(p.w.reduce((a,b)=>a+b,0),1);assert.ok(p.w.every(v=>v>=0));const w=(ef.means[1]-p.ret)/(ef.means[1]-ef.means[0]);near(p.vol,Math.sqrt(w*w*va+(1-w)**2*vb),1e-7)}
+const tangentA=(ef.means[0]-.02)/va,tangentB=(ef.means[1]-.02)/vb;near(ef.maxSharpe.w[0],tangentA/(tangentA+tangentB),1e-6);
+const dup=Q.efficientFrontier([ra,ra,rb]);assert.ok(dup.points.every(p=>Number.isFinite(p.vol)&&p.w.every(v=>v>=0)));
+assert.equal(Q.efficientFrontier([ra]).points.length,1);assert.throws(()=>Q.efficientFrontier([ra,rb.slice(1)]),/shared/);
+const many=Q.efficientFrontier(demo.prices.map(Q.returns));for(let i=1;i<many.points.length;i++){assert.ok(many.points[i].ret>=many.points[i-1].ret-1e-8);assert.ok(many.points[i].vol>=many.points[i-1].vol-1e-8)}
+console.log('Passed: analytical minimum variance, entire two-asset frontier, maximum Sharpe, duplicate assets, one asset and efficient-branch monotonicity.');

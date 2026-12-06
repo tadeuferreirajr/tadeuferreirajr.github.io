@@ -43,5 +43,29 @@ function distribution(values,count=30){
  const normal=Array.from({length:201},(_,i)=>{const x=min+(max-min)*i/200;return{x,y:sigma>0?Math.exp(-.5*((x-mu)/sigma)**2)/(sigma*Math.sqrt(2*Math.PI)):0}});
  return{mu,sigma,min,max,width,bins,density,normal};
 }
-const api={rollingVol,ewmaVol,mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
+// Enumerate active sets (at most 8 assets). Each feasible face solves the
+// convex minimum-variance problem with fully invested, nonnegative weights.
+function efficientFrontier(rr,rf=.04,count=81){
+ const n=rr.length;if(!n||n>8||rr.some(a=>a.length!==rr[0].length||a.length<3||a.some(x=>!Number.isFinite(x))))throw Error('Use 1–8 assets with at least three shared daily returns.');
+ const mu=rr.map(a=>mean(a)*252),cov=rr.map(a=>rr.map(b=>covariance(a,b)*252));
+ const ridge=Math.max(1e-12,Math.max(...cov.map((row,i)=>row[i]))*1e-10);
+ function inverse(a){const k=a.length,m=a.map((row,i)=>[...row,...Array.from({length:k},(_,j)=>+(i===j))]);for(let j=0;j<k;j++){let p=j;for(let i=j+1;i<k;i++)if(Math.abs(m[i][j])>Math.abs(m[p][j]))p=i;[m[j],m[p]]=[m[p],m[j]];const v=m[j][j];if(Math.abs(v)<1e-18)return null;for(let x=0;x<2*k;x++)m[j][x]/=v;for(let i=0;i<k;i++)if(i!==j){const f=m[i][j];for(let x=0;x<2*k;x++)m[i][x]-=f*m[j][x]}}return m.map(row=>row.slice(k))}
+ function point(ids,weights){if(weights.some(w=>!Number.isFinite(w)||w< -1e-7))return null;const w=Array(n).fill(0),total=weights.reduce((s,x)=>s+Math.max(0,x),0);if(!total)return null;ids.forEach((id,i)=>w[id]=Math.max(0,weights[i])/total);const ret=w.reduce((s,x,i)=>s+x*mu[i],0),v=w.reduce((s,x,i)=>s+x*cov[i].reduce((z,c,j)=>z+c*w[j],0),0),vol=Math.sqrt(Math.max(0,v));return{w,ret,vol,sharpe:vol>1e-12?(ret-rf)/vol:null}}
+ const faces=[];let min=null;
+ for(let mask=1;mask<2**n;mask++){
+  const ids=Array.from({length:n},(_,i)=>i).filter(i=>mask&(1<<i)),inv=inverse(ids.map(i=>ids.map(j=>cov[i][j]+(i===j?ridge:0))));if(!inv)continue;
+  const u=inv.map(row=>row.reduce((s,x)=>s+x,0)),v=inv.map(row=>row.reduce((s,x,j)=>s+x*mu[ids[j]],0)),A=u.reduce((s,x)=>s+x,0),B=v.reduce((s,x)=>s+x,0),C=v.reduce((s,x,i)=>s+x*mu[ids[i]],0),D=A*C-B*B;
+  const p=point(ids,u.map(x=>x/A));if(p&&(!min||p.vol<min.vol))min=p;
+  faces.push({ids,u,v,A,B,C,D});
+ }
+ if(!min)throw Error('Unable to estimate this frontier. Try a longer period.');
+ const maxReturn=Math.max(...mu),frontier=[min];
+ function at(target){let best=null;for(const f of faces){let w;if(f.ids.length===1){if(Math.abs(mu[f.ids[0]]-target)>1e-9)continue;w=[1]}else{if(f.D<=1e-12*Math.max(1,Math.abs(f.A*f.C)))continue;w=f.u.map((u,i)=>((f.C-f.B*target)*u+(f.A*target-f.B)*f.v[i])/f.D)}const p=point(f.ids,w);if(p&&Math.abs(p.ret-target)<1e-7&&(!best||p.vol<best.vol))best=p}return best}
+ if(maxReturn-min.ret>1e-10)for(let i=1;i<count;i++){const p=at(min.ret+(maxReturn-min.ret)*i/(count-1));if(p)frontier.push(p)}
+ let best=frontier.filter(p=>p.sharpe!==null).reduce((a,b)=>!a||b.sharpe>a.sharpe?b:a,null);
+ // Refine the maximum-Sharpe location between the adjacent plotted targets.
+ if(best&&frontier.length>2){const k=frontier.indexOf(best);let lo=frontier[Math.max(0,k-1)].ret,hi=frontier[Math.min(frontier.length-1,k+1)].ret;for(let i=0;i<32;i++){const x=at(lo+(hi-lo)/3),y=at(hi-(hi-lo)/3);if(!x||!y)break;if(x.sharpe>best.sharpe)best=x;if(y.sharpe>best.sharpe)best=y;if(x.sharpe<y.sharpe)lo=x.ret;else hi=y.ret}}
+ return{points:frontier,minVariance:min,maxSharpe:best,means:mu,covariance:cov};
+}
+const api={efficientFrontier,rollingVol,ewmaVol,mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
 })(typeof window!=='undefined'?window:globalThis);
