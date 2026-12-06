@@ -11,6 +11,8 @@ const returns=p=>p.slice(1).map((v,i)=>v/p[i]-1);
 function wealth(r,start=100){const a=[start];r.forEach(v=>a.push(a.at(-1)*(1+v)));return a}
 function drawdowns(w){let high=w[0];return w.map(v=>{high=Math.max(high,v);return v/high-1})}
 function stats(r,rf=.04){const m=mean(r),s=std(r),w=wealth(r);return{total:w.at(-1)/100-1,cagr:(w.at(-1)/100)**(252/r.length)-1,vol:s*Math.sqrt(252),sharpe:s?((m*252-rf)/(s*Math.sqrt(252))):null,drawdown:Math.min(...drawdowns(w)),best:Math.max(...r),worst:Math.min(...r),mean:m}}
+const rollingVol=(r,w)=>r.map((_,j)=>j+1<w?null:std(r.slice(j+1-w,j+1))*Math.sqrt(252));
+const ewmaVol=(r,l=.94,seed=20)=>{if(r.length<3)return r.map(()=>null);const k=Math.min(seed,r.length-1);let v=variance(r.slice(0,k));return r.map((x,j)=>{if(j<k)return null;v=l*v+(1-l)*x*x;return Math.sqrt(v*252)})};
 function historical(r,confidence=.95){const q=quantile(r,1-confidence),tail=r.filter(x=>x<=q);return{var:-q,es:-mean(tail),cutoff:q,tail:tail.length}}
 function demo(){const random=rng(71),names=['US equities','Treasury bonds','Gold'],prices=names.map(()=>[100]),dates=['2023-12-04'];let d=new Date('2023-12-04T12:00:00Z');for(let i=0;i<756;i++){do{d.setUTCDate(d.getUTCDate()+1)}while(d.getUTCDay()===0||d.getUTCDay()===6);dates.push(d.toISOString().slice(0,10));const z=normal(random),u=normal(random),g=normal(random);const shock=i===320?-.095:0;const rr=[.00035+.011*z+shock,.00012+.0045*(-.15*z+Math.sqrt(1-.15**2)*u),.00025+.009*(.08*z+Math.sqrt(1-.08**2)*g)];rr.forEach((v,j)=>prices[j].push(prices[j].at(-1)*(1+v)))}return{names,dates,prices,demo:true,source:'Illustrative data',label:'Synthetic sample · 756 daily returns'}}
 function parseCSV(text){
@@ -41,5 +43,5 @@ function distribution(values,count=30){
  const normal=Array.from({length:201},(_,i)=>{const x=min+(max-min)*i/200;return{x,y:sigma>0?Math.exp(-.5*((x-mu)/sigma)**2)/(sigma*Math.sqrt(2*Math.PI)):0}});
  return{mu,sigma,min,max,width,bins,density,normal};
 }
-const api={mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
+const api={rollingVol,ewmaVol,mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
 })(typeof window!=='undefined'?window:globalThis);

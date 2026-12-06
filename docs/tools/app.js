@@ -11,6 +11,31 @@ const csvCell=x=>'"'+String(x).replaceAll('"','""')+'"';
 const csv=rows=>rows.map(a=>a.map(csvCell).join(',')).join('\n');
 function metric(label,value,note='',cls=''){return `<div class="metric"><span class="label">${esc(label)}</span><strong class="${cls}">${esc(value)}</strong><small>${esc(note)}</small></div>`}
 function dimensions(id){const el=$(id);return{el,w:Math.max(300,el.clientWidth||700),h:el.clientHeight||260}}
+
+const ordinal=n=>n+(n%100>=11&&n%100<=13?'th':['th','st','nd','rd'][n%10]||'th');
+function coneChart(id,rows){
+ const{el,w,h}=dimensions(id),l=44,r=12,t=14,b=32,pw=w-l-r,ph=h-t-b,max=Math.max(...rows.flatMap(x=>[x.p95,x.cur]))*1.08,y=v=>t+(1-v/max)*ph,bw=pw/rows.length;let o='';
+ for(let i=0;i<5;i++){const v=max*i/4,yy=y(v);o+=`<line x1="${l}" x2="${w-r}" y1="${yy}" y2="${yy}" stroke="#243148"/><text x="${l-8}" y="${yy+4}" text-anchor="end" fill="#91a3bd" font-size="11">${pct(v,0)}</text>`}
+ rows.forEach((x,i)=>{const cx=l+bw*(i+.5);o+=`<line x1="${cx}" x2="${cx}" y1="${y(x.p95)}" y2="${y(x.p5)}" stroke="#3b4d6b" stroke-width="2"/><rect x="${cx-Math.min(16,bw/3)}" y="${y(x.p75)}" width="${2*Math.min(16,bw/3)}" height="${Math.max(1,y(x.p25)-y(x.p75))}" fill="#376deb" opacity=".55"/><line x1="${cx-Math.min(16,bw/3)}" x2="${cx+Math.min(16,bw/3)}" y1="${y(x.med)}" y2="${y(x.med)}" stroke="#edf2fa" stroke-width="1.5"/><circle cx="${cx}" cy="${y(x.cur)}" r="5" fill="#d9bc7d" stroke="#0e1829" stroke-width="1.5"><title>${x.w}-day: current ${pct(x.cur,1)} · ${ordinal(Math.round(100*x.rank))} percentile</title></circle><text x="${cx}" y="${h-10}" text-anchor="middle" fill="#91a3bd" font-size="11">${x.w}d</text>`});
+ el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Volatility cone: current annualized volatility against its historical range for several windows">${o}</svg>`;
+}
+function drawVol(a){
+ const {r,dates}=a,w=Number($('volWindow').value),empty=m=>{$('volMetrics').innerHTML='';$('volLegend').innerHTML='';$('volNote').textContent='';$('coneNote').textContent='';$('volChart').innerHTML=$('coneChart').innerHTML=`<p class="empty-chart">${m}</p>`};
+ const roll=Q.rollingVol(r,w),ewma=Q.ewmaVol(r),start=roll.findIndex((v,i)=>v!==null&&ewma[i]!==null);
+ if(start<0||roll.length-start<2){empty('Not enough observations for this window. Choose a longer period or a shorter window.');return}
+ const rs=roll.slice(start),es=ewma.slice(start),avg=Q.mean(rs),cur=rs.at(-1);
+ if(!currentStock._volFull)currentStock._volFull=Q.returns(currentStock.adjusted_close);
+ const full=currentStock._volFull,hist=Q.rollingVol(full,w).filter(v=>v!==null),rank=hist.length?hist.filter(v=>v<=cur).length/hist.length:NaN;
+ $('volMetrics').innerHTML=metric(`Current volatility, ${w}d`,pct(cur,1),'Annualized, at period end')+metric('EWMA volatility',pct(es.at(-1),1),'Decay factor 0.94')+metric('Period average',pct(avg,1),`${w}-day window, selected period`)+metric('Historical percentile',Number.isFinite(rank)?ordinal(Math.round(100*rank)):'—','Vs. full available history');
+ $('volLegend').innerHTML=`<span><i style="background:${colors[0]}"></i>${w}-day rolling</span><span><i style="background:${colors[2]}"></i>EWMA (λ = 0.94)</span><span><i style="background:#6788ac"></i>Period average</span>`;
+ lineChart('volChart',[{values:rs,color:colors[0],width:2},{values:es,color:colors[2],width:1.5},{values:rs.map(()=>avg),color:'#6788ac',width:1,opacity:.8}],{floor:0,format:x=>pct(x,0),first:dates[start+1],last:dates.at(-1)});
+ $('volNote').textContent='Sample standard deviation of daily returns × √252. Backward-looking, not a forecast.';
+ const rows=[5,21,63,126,252].map(k=>{const v=Q.rollingVol(full,k).filter(x=>x!==null);if(v.length<30)return null;return{w:k,p5:Q.quantile(v,.05),p25:Q.quantile(v,.25),med:Q.quantile(v,.5),p75:Q.quantile(v,.75),p95:Q.quantile(v,.95),cur:Q.rollingVol(r,Math.min(k,r.length)).at(-1),rank:0}}).filter(Boolean);
+ rows.forEach(x=>{const v=Q.rollingVol(full,x.w).filter(y=>y!==null);x.rank=v.filter(y=>y<=x.cur).length/v.length});
+ const usable=rows.filter(x=>x.w<=r.length);
+ if(usable.length)coneChart('coneChart',usable);else $('coneChart').innerHTML='<p class="empty-chart">Not enough observations in this period.</p>';
+ $('coneNote').textContent='Rolling volatility over the full available history (5th–95th percentile range), against the value at the end of the selected period.'
+}
 function lineChart(id,series,{format=x=>num(x,0),first='',last='',band=null,zero=false,labels=true,floor=null}={}){
  const{el,w,h}=dimensions(id),l=58,r=14,t=12,b=30,pw=w-l-r,ph=h-t-b,all=series.flatMap(s=>s.values).concat(band?band.low.concat(band.high):[]).filter(Number.isFinite);if(!all.length){el.innerHTML='';return}let min=Math.min(...all),max=Math.max(...all);if(zero){min=Math.min(0,min);max=Math.max(0,max)}const pad=(max-min||Math.abs(max)||1)*.08;min-=pad;max+=pad;if(floor!==null)min=Math.max(floor,min);const x=(i,n)=>l+i/Math.max(1,n-1)*pw,y=v=>t+(max-v)/(max-min)*ph;let out='';for(let i=0;i<5;i++){const v=min+(max-min)*i/4,yy=y(v);out+=`<line x1="${l}" x2="${w-r}" y1="${yy}" y2="${yy}" stroke="#243148" stroke-width="1"/><text x="${l-9}" y="${yy+4}" text-anchor="end" fill="#91a3bd" font-size="11">${esc(format(v))}</text>`}
  if(band){const points=band.high.map((v,i)=>`${x(i,band.high.length)},${y(v)}`).concat([...band.low].reverse().map((v,i)=>`${x(band.low.length-1-i,band.low.length)},${y(v)}`));out+=`<polygon points="${points.join(' ')}" fill="#3265a9" opacity=".24"/>`}
@@ -33,7 +58,7 @@ function benchmarkSeries(a){
 }
 function drawAsset(){
  const a=assetData();if(!a)return;
- if(a.r.length<2){$('assetMetrics').innerHTML='';['priceChart','histChart','returnsChart','volChart'].forEach(id=>$(id).innerHTML='<p class="empty-chart">Not enough observations in this period.</p>');$('assetPriceNote').textContent='Choose dates within this security’s available history.';return}
+ if(a.r.length<2){$('assetMetrics').innerHTML='';['priceChart','histChart','returnsChart','volChart','coneChart'].forEach(id=>$(id).innerHTML='<p class="empty-chart">Not enough observations in this period.</p>');$('assetPriceNote').textContent='Choose dates within this security’s available history.';return}
  const {p,dates,r,symbol,name}=a,s=Q.stats(r,riskFree());
  const wantCompare=$('compareSpx').checked&&benchmarkSymbol();let cmp=null;
  if(wantCompare){if(cache.has(benchmarkSymbol()))cmp=benchmarkSeries(a);else fetchStock(benchmarkSymbol()).then(drawAsset).catch(()=>{$('compareSpx').checked=false;toast('S&P 500 history is unavailable.')})}
@@ -47,9 +72,7 @@ function drawAsset(){
  histChart('histChart',r);
  $('distributionNote').textContent=`Density scale · fitted normal: daily μ ${pct(Q.mean(r),3)}, sample σ ${pct(Q.std(r),2)} · returns use dividend-adjusted prices.`;
  lineChart('returnsChart',[{values:r,color:colors[0],width:1}],{format:x=>pct(x,0),first:dates[1],last:dates.at(-1),zero:true});
- const rolling=r.slice(20).map((_,j)=>Q.std(r.slice(j,j+21))*Math.sqrt(252));
- if(rolling.length)lineChart('volChart',[{values:rolling,color:colors[0]}],{floor:0,format:x=>pct(x,0),first:dates[21],last:dates.at(-1)});
- else $('volChart').innerHTML='<p class="empty-chart">At least 21 daily returns are needed for this chart.</p>';
+ drawVol(a);
  $('period').textContent=`${dates[0]} — ${dates.at(-1)}`;
 }
 function weightControls(){const norm=normalized();$('weightControls').innerHTML=data.names.map((name,i)=>`<div class="weight-row"><div class="weight-head"><label for="weight-${i}" style="color:${colors[i]}">${esc(name)}</label><button class="remove-asset" data-remove="${i}" aria-label="Remove ${esc(name)} from portfolio">×</button><input type="number" id="weight-${i}" data-weight="${i}" min="0" max="100" value="${weights[i]}" step="1" aria-label="${esc(name)} weight percent"></div><input type="range" min="0" max="100" value="${weights[i]}" step="1" data-slider="${i}" aria-label="${esc(name)} weight slider"></div>`).join('');$('weightTotal').textContent=`Input total: ${num(weights.reduce((a,b)=>a+b,0),1)}% · normalized to 100%`;}
@@ -117,6 +140,7 @@ $('stockSearch').addEventListener('blur',()=>{setTimeout(()=>{closeResults();sho
 $('stockSearch').addEventListener('keydown',e=>{if($('stockResults').hidden&&e.key!=='ArrowDown')return;if(e.key==='ArrowDown'){e.preventDefault();if($('stockResults').hidden)renderCatalog();setActive(activeOpt+1)}else if(e.key==='ArrowUp'){e.preventDefault();setActive(activeOpt-1)}else if(e.key==='Enter'){e.preventDefault();const m=matches[Math.max(0,activeOpt)];if(m)pickStock(m.symbol)}else if(e.key==='Escape'){closeResults();showSelected()}});
 $('stockResults').addEventListener('mousedown',e=>{const li=e.target.closest('li[data-symbol]');if(li){e.preventDefault();pickStock(li.dataset.symbol)}});
 $('compareSpx').addEventListener('change',drawAsset);
+$('volWindow').addEventListener('change',()=>{const a=assetData();if(a&&a.r.length>=2)drawVol(a)});
 $('rf').addEventListener('change',()=>{if(!Number.isFinite(Number($('rf').value))||Number($('rf').value)<-10||Number($('rf').value)>30){$('rf').value=4;toast('Risk-free rate restored to 4%.')}if(active==='assets')drawAsset();if(active==='portfolio')drawPortfolio()});
 $('periodSelect').addEventListener('change',()=>{if($('periodSelect').value==='custom')return;$('dateEnd').value=catalog?.latest_date||rangeEnd;applyRange(true)});
 ['dateStart','dateEnd'].forEach(id=>$(id).addEventListener('change',()=>{$('periodSelect').value='custom'}));
