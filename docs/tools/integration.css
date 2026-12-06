@@ -36,3 +36,5 @@
 #portfolioResults{position:absolute;z-index:20;top:100%;left:0;right:0;margin:4px 0 0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 30px rgba(0,0,0,.45);max-height:320px;overflow:auto}
 #portfolioResults li{display:flex;gap:12px;align-items:baseline;padding:10px;border-radius:4px;cursor:pointer;font-size:14px}#portfolioResults strong{min-width:75px}#portfolioResults span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#portfolioResults li:hover,#portfolioResults li.focused{background:#1b2c47}#portfolioResults [aria-selected=true]{color:var(--teal)}#portfolioResults [aria-disabled=true]{opacity:.6;cursor:default}
 @media(max-width:760px){.portfolio-add-row{flex-wrap:wrap}.portfolio-add-row .stock-search{flex-basis:100%}.panel-tools{flex-wrap:wrap}}
+
+.frontier-history{margin-top:22px}.unavailable-window{opacity:.6}.history-details{margin-top:14px;color:var(--muted);font-size:14px}.history-details summary{cursor:pointer}.history-details table{margin-top:12px}.frontier-history .panel-head{flex-wrap:wrap;gap:12px}

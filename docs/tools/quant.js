@@ -67,5 +67,18 @@ function efficientFrontier(rr,rf=.04,count=81){
  if(best&&frontier.length>2){const k=frontier.indexOf(best);let lo=frontier[Math.max(0,k-1)].ret,hi=frontier[Math.min(frontier.length-1,k+1)].ret;for(let i=0;i<32;i++){const x=at(lo+(hi-lo)/3),y=at(hi-(hi-lo)/3);if(!x||!y)break;if(x.sharpe>best.sharpe)best=x;if(y.sharpe>best.sharpe)best=y;if(x.sharpe<y.sharpe)lo=x.ret;else hi=y.ret}}
  return{points:frontier,minVariance:min,maxSharpe:best,means:mu,covariance:cov};
 }
-const api={efficientFrontier,rollingVol,ewmaVol,mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
+function trailingFrontiers(series,end,years=[15,10,5,3,1],rf=.04){
+ if(!series.length)return{end:null,windows:[]};
+ const maps=series.map(s=>new Map(s.dates.map((d,i)=>[d,s.adjusted_close[i]]))),shared=series[0].dates.filter(d=>d<=end&&maps.every(m=>Number.isFinite(m.get(d))&&m.get(d)>0)),anchor=shared.at(-1);
+ const windows=years.map(year=>{
+  const label=year+'y';if(!anchor)return{year,label,available:false,reason:'No shared history before the end date.'};
+  const requestedStart=periodStart(anchor,label),dates=shared.filter(d=>d>=requestedStart),start=dates[0];
+  // Allow a closed-market week at the boundary, but never relabel a short
+  // listing history as a longer window.
+  if(dates.length<4||Date.parse(start)-Date.parse(requestedStart)>7*864e5)return{year,label,available:false,reason:'Insufficient shared history for '+label+'.'};
+  const frontier=efficientFrontier(maps.map(m=>returns(dates.map(d=>m.get(d)))),rf);
+  return{year,label,available:true,requestedStart,start,end:anchor,observations:dates.length-1,frontier};
+ });return{end:anchor||null,windows};
+}
+const api={trailingFrontiers,efficientFrontier,rollingVol,ewmaVol,mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
 })(typeof window!=='undefined'?window:globalThis);
