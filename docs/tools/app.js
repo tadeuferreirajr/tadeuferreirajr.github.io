@@ -28,7 +28,7 @@ function drawVol(a){
  const full=currentStock._volFull,hist=Q.rollingVol(full,w).filter(v=>v!==null),rank=hist.length?hist.filter(v=>v<=cur).length/hist.length:NaN;
  $('volMetrics').innerHTML=metric(`Current volatility, ${w}d`,pct(cur,1),'Annualized, at period end')+metric('EWMA volatility',pct(es.at(-1),1),'Decay factor 0.94')+metric('Period average',pct(avg,1),`${w}-day window, selected period`)+metric('Historical percentile',Number.isFinite(rank)?ordinal(Math.round(100*rank)):'—','Vs. full available history');
  $('volLegend').innerHTML=`<span><i style="background:${colors[0]}"></i>${w}-day rolling</span><span><i style="background:${colors[2]}"></i>EWMA (λ = 0.94)</span><span><i style="background:#6788ac"></i>Period average</span>`;
- lineChart('volChart',[{values:rs,color:colors[0],width:2},{values:es,color:colors[2],width:1.5},{values:rs.map(()=>avg),color:'#6788ac',width:1,opacity:.8}],{floor:0,format:x=>pct(x,0),first:dates[start+1],last:dates.at(-1)});
+ lineChart('volChart',[{values:rs,color:colors[0],width:2},{values:es,color:colors[2],width:1.5},{values:rs.map(()=>avg),color:'#6788ac',width:1,opacity:.8}],{floor:0,format:x=>pct(x,0),first:dates[start+1],last:dates.at(-1),dates:dates.slice(start+1)});
  $('volNote').textContent='Sample standard deviation of daily returns × √252. Backward-looking, not a forecast.';
  const rows=[5,21,63,126,252].map(k=>{const v=Q.rollingVol(full,k).filter(x=>x!==null);if(v.length<30)return null;return{w:k,p5:Q.quantile(v,.05),p25:Q.quantile(v,.25),med:Q.quantile(v,.5),p75:Q.quantile(v,.75),p95:Q.quantile(v,.95),cur:Q.rollingVol(r,Math.min(k,r.length)).at(-1),rank:0}}).filter(Boolean);
  rows.forEach(x=>{const v=Q.rollingVol(full,x.w).filter(y=>y!==null);x.rank=v.filter(y=>y<=x.cur).length/v.length});
@@ -36,11 +36,20 @@ function drawVol(a){
  if(usable.length)coneChart('coneChart',usable);else $('coneChart').innerHTML='<p class="empty-chart">Not enough observations in this period.</p>';
  $('coneNote').textContent='Rolling volatility over the full available history (5th–95th percentile range), against the value at the end of the selected period.'
 }
-function lineChart(id,series,{format=x=>num(x,0),first='',last='',band=null,zero=false,labels=true,floor=null}={}){
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function dateTicks(dates,maxTicks){
+ const n=dates.length,key=d=>Number(d.slice(0,4))*12+Number(d.slice(5,7))-1,months=key(dates[n-1])-key(dates[0]),out=[];
+ if(months<4){const count=Math.min(maxTicks,5);for(let j=0;j<count;j++){const i=Math.round(j*(n-1)/(count-1)),d=dates[i];if(!out.length||out.at(-1).i!==i)out.push({i,label:`${Number(d.slice(8,10))} ${MON[Number(d.slice(5,7))-1]} ${d.slice(0,4)}`})}return out}
+ const step=[1,2,3,6,12,24,36,60,120].find(s=>months/s<=maxTicks)||120;let prev=-1;
+ for(let i=0;i<n;i++){const k=key(dates[i]);if(k!==prev){prev=k;if(k%step===0)out.push({i,label:`${MON[k%12]} ${Math.floor(k/12)}`})}}
+ return out;
+}
+function lineChart(id,series,{format=x=>num(x,0),first='',last='',band=null,zero=false,labels=true,floor=null,dates=null}={}){
  const{el,w,h}=dimensions(id),l=58,r=14,t=12,b=30,pw=w-l-r,ph=h-t-b,all=series.flatMap(s=>s.values).concat(band?band.low.concat(band.high):[]).filter(Number.isFinite);if(!all.length){el.innerHTML='';return}let min=Math.min(...all),max=Math.max(...all);if(zero){min=Math.min(0,min);max=Math.max(0,max)}const pad=(max-min||Math.abs(max)||1)*.08;min-=pad;max+=pad;if(floor!==null)min=Math.max(floor,min);const x=(i,n)=>l+i/Math.max(1,n-1)*pw,y=v=>t+(max-v)/(max-min)*ph;let out='';for(let i=0;i<5;i++){const v=min+(max-min)*i/4,yy=y(v);out+=`<line x1="${l}" x2="${w-r}" y1="${yy}" y2="${yy}" stroke="#243148" stroke-width="1"/><text x="${l-9}" y="${yy+4}" text-anchor="end" fill="#91a3bd" font-size="11">${esc(format(v))}</text>`}
  if(band){const points=band.high.map((v,i)=>`${x(i,band.high.length)},${y(v)}`).concat([...band.low].reverse().map((v,i)=>`${x(band.low.length-1-i,band.low.length)},${y(v)}`));out+=`<polygon points="${points.join(' ')}" fill="#3265a9" opacity=".24"/>`}
  for(const s of series){const pts=s.values.map((v,i)=>`${x(i,s.values.length).toFixed(1)},${y(v).toFixed(1)}`).join(' ');out+=`<polyline fill="none" stroke="${s.color||colors[0]}" stroke-width="${s.width||2}" opacity="${s.opacity??1}" points="${pts}"/>`}
- if(labels)out+=`<text x="${l}" y="${h-5}" fill="#91a3bd" font-size="11">${esc(first)}</text><text x="${w-r}" y="${h-5}" fill="#91a3bd" font-size="11" text-anchor="end">${esc(last)}</text>`;
+ if(labels&&dates&&dates.length>1){const n=dates.length;for(const tk of dateTicks(dates,Math.max(2,Math.floor(pw/95)))){const xx=x(tk.i,n),anchor=xx<l+34?'start':xx>w-r-34?'end':'middle';out+=`<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${t+ph}" y2="${t+ph+4}" stroke="#4a5d7c"/><text x="${xx.toFixed(1)}" y="${h-7}" fill="#91a3bd" font-size="11" text-anchor="${anchor}">${esc(tk.label)}</text>`}}
+ else if(labels)out+=`<text x="${l}" y="${h-5}" fill="#91a3bd" font-size="11">${esc(first)}</text><text x="${w-r}" y="${h-5}" fill="#91a3bd" font-size="11" text-anchor="end">${esc(last)}</text>`;
  el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(el.dataset.label||'Historical or simulated time series')}">${out}</svg>`
 }
 function histChart(id,values,cutoff=null){if(id==='histChart')return normalHistogram(id,values);const{el,w,h}=dimensions(id),l=39,r=12,t=15,b=31,pw=w-l-r,ph=h-t-b,n=28,min=Math.min(...values),max=Math.max(...values),span=max-min||.01,bins=Array(n).fill(0);for(const v of values)bins[Math.min(n-1,Math.floor((v-min)/span*n))]++;const peak=Math.max(...bins),bw=pw/n;let html='';for(let i=0;i<4;i++){const val=Math.round(peak*i/3),yy=t+ph*(1-val/peak);html+=`<line x1="${l}" x2="${w-r}" y1="${yy}" y2="${yy}" stroke="#243148"/><text x="${l-8}" y="${yy+4}" fill="#91a3bd" font-size="10" text-anchor="end">${val}</text>`}bins.forEach((count,i)=>{const ht=count/peak*ph,v=min+span*(i+.5)/n;html+=`<rect x="${l+i*bw+1}" y="${t+ph-ht}" width="${Math.max(1,bw-2)}" height="${ht}" rx="1" fill="${cutoff!==null&&v<=cutoff?'#f09291':'#73a8ff'}" opacity=".8"><title>${pct(min+span*i/n,2)} to ${pct(min+span*(i+1)/n,2)}: ${count} observations</title></rect>`});for(let i=0;i<3;i++)html+=`<text x="${l+pw*i/2}" y="${h-7}" fill="#91a3bd" font-size="10" text-anchor="${i===0?'start':i===2?'end':'middle'}">${pct(min+span*i/2,1)}</text>`;el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Distribution of daily returns">${html}</svg>`}
@@ -66,12 +75,12 @@ function drawAsset(){
  $('assetMetrics').innerHTML=metric('Annualized return',pct(s.cagr),short?'Extrapolated from under 1 year':'Compound, dividends reinvested',s.cagr>=0?'positive':'negative')+metric('Annualized standard deviation',pct(s.vol),'Daily returns × √252')+metric('Sharpe ratio',num(s.sharpe),'Excess return / standard deviation')+metric('Maximum drawdown',pct(s.drawdown),'Peak-to-trough loss in period','negative');
  $('assetLegend').innerHTML=`<span><i style="background:${colors[0]}"></i>${esc(symbol)} · ${esc(name)}</span>`+(cmp?`<span><i style="background:${colors[2]}"></i>S&amp;P 500</span>`:'');
  $('priceTitle').textContent=cmp?'Total return, rebased to 100':'Price';$('pricePill').textContent=cmp?'Start = 100':'USD';
- if(cmp)lineChart('priceChart',[{values:cmp.asset,color:colors[0],width:2.5},{values:cmp.bench,color:colors[2],width:2}],{floor:0,format:x=>num(x,0),first:cmp.dates[0],last:cmp.dates.at(-1)});
- else lineChart('priceChart',[{values:p,color:colors[0],width:2.5}],{floor:0,format:x=>'$'+num(x,x<10?2:0),first:dates[0],last:dates.at(-1)});
+ if(cmp)lineChart('priceChart',[{values:cmp.asset,color:colors[0],width:2.5},{values:cmp.bench,color:colors[2],width:2}],{floor:0,format:x=>num(x,0),first:cmp.dates[0],last:cmp.dates.at(-1),dates:cmp.dates});
+ else lineChart('priceChart',[{values:p,color:colors[0],width:2.5}],{floor:0,format:x=>'$'+num(x,x<10?2:0),first:dates[0],last:dates.at(-1),dates});
  $('assetPriceNote').textContent=cmp?`${symbol} vs S&P 500 · ${cmp.dates[0]} to ${cmp.dates.at(-1)} · common trading days.`:`${symbol} · USD · ${dates[0]} to ${dates.at(-1)} · closing price, split-adjusted.`;
  histChart('histChart',r);
  $('distributionNote').textContent=`Density scale · fitted normal: daily μ ${pct(Q.mean(r),3)}, sample σ ${pct(Q.std(r),2)} · returns use dividend-adjusted prices.`;
- lineChart('returnsChart',[{values:r,color:colors[0],width:1}],{format:x=>pct(x,0),first:dates[1],last:dates.at(-1),zero:true});
+ lineChart('returnsChart',[{values:r,color:colors[0],width:1}],{format:x=>pct(x,0),first:dates[1],last:dates.at(-1),zero:true,dates:dates.slice(1)});
  drawVol(a);
  $('period').textContent=`${dates[0]} — ${dates.at(-1)}`;
 }
