@@ -109,15 +109,15 @@ function methods(){$('methodsDialog').showModal()}$('methodsBtn').addEventListen
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(active==='assets')drawAsset();if(active==='portfolio')drawPortfolio();if(active==='risk')drawRisk();if(active==='simulation')drawSim()},150)});active=location.hash.slice(1)||'assets';setTab(active);
 
 async function loadDatabase(notify=false){
- const attempt=++loadAttempt,button=$('reloadDatabase');button.disabled=true;button.textContent='Loading…';
+ const attempt=++loadAttempt,button=$('reloadDatabase'),previous=notify&&currentStock?{symbol:currentStock.symbol,basket:[...basket],weights:[...weights],shocks:[...shocks],start:rangeStart,end:rangeEnd}:null;if(notify)cache.clear();button.disabled=true;button.textContent='Loading…';
  try{
   const response=await fetch('./data/catalog.json?v='+Date.now());if(!response.ok)throw Error('Market catalog unavailable');const next=await response.json();
   next.latest_date=next.assets.filter(a=>a.available).map(a=>a.last_date).sort().at(-1);if(!next.latest_date)throw Error('No securities available in database');
-  const first=next.assets.find(a=>a.symbol==='AAPL'&&a.available)||next.assets.find(a=>a.available);
-  const initial=['VTI','GLD'].filter(symbol=>next.assets.some(a=>a.symbol===symbol&&a.available));if(!initial.length)initial.push(first.symbol);
+  const first=next.assets.find(a=>a.symbol===previous?.symbol&&a.available)||next.assets.find(a=>a.symbol==='AAPL'&&a.available)||next.assets.find(a=>a.available);
+  const initial=(previous?.basket||['VTI','GLD']).filter(symbol=>next.assets.some(a=>a.symbol===symbol&&a.available));if(!initial.length)initial.push(first.symbol);
   const loaded=await Promise.all([...new Set([...initial,first.symbol])].map(fetchStock));if(attempt!==loadAttempt)return;
-  catalog=next;basket=initial;currentStock=cache.get(first.symbol);weights=basket.length===2?[60,40]:[100];shocks=basket.map((_,i)=>i===0?-20:8);
-  rangeEnd=next.latest_date;rangeStart=Q.periodStart(rangeEnd,$('periodSelect').value==='custom'?'1y':$('periodSelect').value);
+  catalog=next;basket=initial;currentStock=cache.get(first.symbol);weights=previous?basket.map(symbol=>previous.weights[previous.basket.indexOf(symbol)]||0):basket.length===2?[60,40]:[100];if(weights.every(w=>w===0))weights=basket.map(()=>100/basket.length);shocks=previous?basket.map(symbol=>previous.shocks[previous.basket.indexOf(symbol)]??-10):basket.map((_,i)=>i===0?-20:8);
+  rangeEnd=previous&&$('periodSelect').value==='custom'?previous.end:next.latest_date;rangeStart=previous&&$('periodSelect').value==='custom'?previous.start:Q.periodStart(rangeEnd,$('periodSelect').value==='custom'?'1y':$('periodSelect').value);
   $('dateStart').value=rangeStart;$('dateEnd').value=rangeEnd;$('dateEnd').max=next.latest_date;$('dateStart').max=next.latest_date;
   renderCatalog();$('priceBasis').options[0].disabled=false;buildBasket();populate();if(notify)toast('Database reloaded.');
  }catch(error){
