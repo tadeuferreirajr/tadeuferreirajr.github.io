@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict'),Q=require('../docs/tools/quant.js');
+const near=(a,b,t=1e-9)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
+near(Q.variance([1,2,3]),1);near(Q.covariance([1,2,3],[2,4,6]),2);
+assert.deepEqual(Q.returns([100,110,99]).map(v=>Number(v.toFixed(5))),[.1,-.1]);
+near(Q.stats([.1,-.1]).total,-.01);near(Q.stats([.1,-.1]).drawdown,-.1);
+assert.deepEqual(Q.drawdowns([100,120,90,125]),[0,0,-.25,0]);
+const h=Q.historical([-.1,-.05,0,.05,.1],.8);near(h.var,.1);near(h.es,.1);
+const a=[.01,-.02,.03,-.01],b=[-.01,.02,-.03,.01],p=Q.portfolio([a,b],[.75,.25]);
+near(p[0],.005);near(p[1],-.01);near(Q.riskContributions([a,b],[.75,.25]).reduce((s,v)=>s+v,0),1);
+const raw='Date,A,B\n'+Array.from({length:31},(_,i)=>`${new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10)},${100+i},${200+i}`).join('\n');
+assert.equal(Q.parseCSV(raw).dates.length,31);assert.throws(()=>Q.parseCSV(raw.replace('2026-01-02','2026-01-01')),/ascending/);assert.throws(()=>Q.parseCSV(raw.replace(',101,201',',,201')),/positive/);
+assert.throws(()=>Q.parseCSV(raw.replace('2026-01-31','2026-02-30')),/valid/);assert.throws(()=>Q.parseCSV(raw.replace('Date,A,B','Date,A,A')),/unique/);
+const demo=Q.demo();assert.equal(demo.dates.length,757);assert.ok(demo.prices.flat().every(x=>x>0));
+const r=Q.portfolio(demo.prices.map(Q.returns),[.6,.3,.1]),sim=Q.simulate({r,initial:10000,years:1,paths:20});
+assert.equal(sim.final.length,20);assert.ok(sim.low.every((v,i)=>v<=sim.mid[i]&&sim.mid[i]<=sim.high[i]));assert.deepEqual(sim,Q.simulate({r,initial:10000,years:1,paths:20}));
+const flat=Q.simulate({r:[0],initial:10000,years:2,paths:10,mode:'gbm',mu:0,vol:0});assert.ok(flat.final.every(x=>x===10000));
+const samples=Q.sampledPortfolios(demo.prices.map(Q.returns));assert.equal(samples.length,654);samples.forEach(x=>near(x.w.reduce((a,b)=>a+b,0),1));
+console.log('Passed: sample moments, compounding, drawdowns, historical tails, weights, risk contributions, CSV validation, simulation reproducibility, allocation sampling.');
+
+const fs=require('node:fs'),snapshot=Q.parseCSV(fs.readFileSync(require('node:path').join(__dirname,'../docs/tools/data/daily-prices.csv'),'utf8'));
+assert.deepEqual(snapshot.names,['VTI','GLD']);assert.equal(snapshot.dates.length,5532);
+const source=Object.fromEntries(fs.readFileSync(require('node:path').join(__dirname,'../data/portfolio-construction/VTI.csv'),'utf8').trim().split(/\r?\n/).slice(1).map(line=>line.split(',')));
+snapshot.dates.forEach((d,i)=>near(snapshot.prices[0][i],Number(source[d])));
+console.log('Passed: aligned historical data matches repository source.');
