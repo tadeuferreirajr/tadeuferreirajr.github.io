@@ -2,6 +2,7 @@
 const Q=Quant,$=id=>document.getElementById(id),colors=['#73a8ff','#65d4bd','#d9bc7d','#c6a5ed','#f09291','#86bed0','#d6b694','#aab5d7'];
 const pct=(x,d=1)=>Number.isFinite(x)?(100*x).toFixed(d)+'%':'—',num=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',money=x=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(x);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let frontierHistoryResult=null;
 let loadAttempt=0,catalog=null,currentStock=null,basket=[],cache=new Map(),rangeStart='',rangeEnd='';
 let data={names:[],dates:[],prices:[],demo:false,source:'Market data',label:''},weights=[],shocks=[],active='assets',bestMix=null,simResult=null,simSettings=null,simSeed=9;
 const rr=()=>data.prices.map(Q.returns),normalized=()=>{const s=weights.reduce((a,b)=>a+b,0);return weights.map(x=>x/s)},portfolioReturns=()=>Q.portfolio(rr(),normalized()),riskFree=()=>Number($('rf').value)/100;
@@ -100,6 +101,7 @@ function scatter(frontier,current){
 
 function drawFrontierHistory(){
  const result=Q.trailingFrontiers(basket.map(symbol=>cache.get(symbol)),rangeEnd,[15,10,5,3,1],riskFree()),palette=['#73a8ff','#65d4bd','#d9bc7d','#c6a5ed','#f09291'],valid=result.windows.filter(x=>x.available),skipped=result.windows.filter(x=>!x.available);
+ frontierHistoryResult=result;drawWeightHistory();
  $('frontierHistoryLegend').innerHTML=result.windows.map((x,i)=>`<span class="${x.available?'':'unavailable-window'}"><i style="background:${x.available?palette[i]:'#64748b'}"></i>${x.label}${x.available?'':' · unavailable'}</span>`).join('');
  $('frontierHistoryCoverage').innerHTML='<table><thead><tr><th>Window</th><th>From</th><th>To</th><th>Daily returns</th></tr></thead><tbody>'+result.windows.map(x=>`<tr><th>${x.label}</th><td>${x.available?x.start:'Insufficient history'}</td><td>${x.available?x.end:'—'}</td><td>${x.available?x.observations:'—'}</td></tr>`).join('')+'</tbody></table>';
  $('frontierHistoryNote').textContent=`${basket.join(' · ')} · End date: ${result.end||'no shared date'}. Windows use full available history, independently of the main chart’s start date. Long-only, fully invested. Markers show minimum variance.${skipped.length?' Omitted: '+skipped.map(x=>x.label).join(', ')+' — insufficient shared history.':''} Historical estimates, not forecasts.`;
@@ -112,6 +114,21 @@ function drawFrontierHistory(){
  html+=`<text x="${l}" y="13" font-size="11" fill="#91a3bd">Annualized expected return</text><text x="${w/2}" y="${h-7}" text-anchor="middle" font-size="11" fill="#91a3bd">Annualized standard deviation</text>`;
  el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Efficient frontier comparison across trailing 15, 10, 5, 3 and 1 year windows">${html}</svg>`;
 }
+
+function drawWeightHistory(){
+ const result=frontierHistoryResult;if(!result)return;const mode=$('weightHistoryMode').value,label=mode==='maxSharpe'?'Maximum Sharpe':'Minimum variance',windows=result.windows.map(x=>({...x,allocation:x.available?x.frontier[mode]:null})),usable=windows.filter(x=>x.allocation);
+ $('weightHistoryLegend').innerHTML=basket.map((symbol,i)=>`<span><i style="background:${colors[i]}"></i>${esc(symbol)}</span>`).join('');
+ $('weightHistoryNote').textContent=`${label} portfolios · End date: ${result.end||'no shared date'} · Each available bar sums to 100%. Range is the largest minus smallest weight across available windows, in percentage points. Displayed values are rounded; totals use unrounded weights.${mode==='maxSharpe'?' Sharpe uses the risk-free rate of '+pct(riskFree())+'; the optimum is selected on the efficient branch.':''}`;
+ const {el,w,h}=dimensions('weightHistoryChart'),l=48,r=16,t=26,b=38,pw=w-l-r,ph=h-t-b,step=pw/Math.max(1,windows.length),bw=Math.min(100,step*.64),y=v=>t+(1-v)*ph;
+ let html='';for(let i=0;i<=4;i++){const v=i/4,yy=y(v);html+=`<line x1="${l}" x2="${w-r}" y1="${yy}" y2="${yy}" stroke="#243148"/><text x="${l-8}" y="${yy+4}" text-anchor="end" fill="#91a3bd" font-size="11">${pct(v,0)}</text>`}
+ windows.forEach((window,k)=>{const cx=l+(k+.5)*step,x=cx-bw/2;html+=`<text x="${cx}" y="${h-12}" text-anchor="middle" fill="#91a3bd" font-size="12">${window.label}</text>`;
+ if(!window.allocation){html+=`<rect x="${x}" y="${t}" width="${bw}" height="${ph}" fill="#172134" stroke="#64748b" stroke-dasharray="5 4"/><text x="${cx}" y="${t+ph/2}" text-anchor="middle" fill="#91a3bd" font-size="11">N/A</text>`;return}
+ let cumulative=0;window.allocation.w.forEach((weight,i)=>{if(weight<=0)return;const top=y(cumulative+weight),height=weight*ph;html+=`<rect x="${x}" y="${top}" width="${bw}" height="${height}" fill="${colors[i]}"><title>${window.label} · ${esc(basket[i])}: ${pct(weight,2)} · ${label}</title></rect>`;if(height>=24&&bw>=45)html+=`<text x="${cx}" y="${top+height/2+4}" text-anchor="middle" fill="#081322" font-size="11" font-weight="600" pointer-events="none">${pct(weight,0)}</text>`;cumulative+=weight});html+=`<text x="${cx}" y="${t-9}" text-anchor="middle" fill="#edf2fa" font-size="11">100%</text>`;
+ });
+ el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${label} asset weights summing to 100 percent across 15, 10, 5, 3 and 1 year lookbacks">${html}</svg>`;
+ $('weightHistoryTable').innerHTML='<table><thead><tr><th>Asset</th>'+windows.map(x=>`<th>${x.label}</th>`).join('')+'<th>Range (pp)</th></tr></thead><tbody>'+basket.map((symbol,i)=>{const weights=usable.map(x=>x.allocation.w[i]),range=weights.length>1?100*(Math.max(...weights)-Math.min(...weights)):null;return`<tr><th><span style="color:${colors[i]}">${esc(symbol)}</span></th>${windows.map(x=>`<td>${x.allocation?pct(x.allocation.w[i],1):'—'}</td>`).join('')}<td>${num(range,1)}</td></tr>`}).join('')+'<tr><th>Total</th>'+windows.map(x=>`<td>${x.allocation?pct(x.allocation.w.reduce((sum,w)=>sum+w,0),1):'—'}</td>`).join('')+'<td>—</td></tr></tbody></table>';
+}
+$('weightHistoryMode').addEventListener('change',drawWeightHistory);
 
 function drawRisk(){const r=portfolioReturns(),c=Number($('confidence').value),v=Number($('riskValue').value),h=Q.historical(r,c),s=Q.stats(r);$('riskMetrics').innerHTML=metric(`Historical VaR · ${pct(c,0)}`,pct(h.var,2),`${money(h.var*v)} · one daily observation`,'negative')+metric('Expected shortfall',pct(h.es,2),`${money(h.es*v)} · average tail loss`,'negative')+metric('Worst observed day',pct(s.worst,2),`${money(s.worst*v)} portfolio impact`,'negative')+metric('Tail observations',String(h.tail),`Out of ${r.length}; limited sample`);lineChart('drawdownChart',[{values:Q.drawdowns(Q.wealth(r)),color:colors[4],width:2}],{format:x=>pct(x,0),first:data.dates[0],last:data.dates.at(-1),zero:true});histChart('riskHist',r,h.cutoff);$('shockControls').innerHTML=data.names.map((name,i)=>`<label>${esc(name)} shock (%)<input type="number" data-shock="${i}" min="-100" max="500" step="1" value="${shocks[i]}"></label>`).join('');drawStress();}
 function drawStress(){const shock=normalized().reduce((s,w,i)=>s+w*shocks[i]/100,0);$('shockResult').textContent=pct(shock,2);$('shockResult').style.color=shock<0?'var(--coral)':'var(--teal)';$('shockMoney').textContent=money(shock*Number($('riskValue').value));}

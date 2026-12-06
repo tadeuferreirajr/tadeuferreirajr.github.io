@@ -38,3 +38,5 @@
 @media(max-width:760px){.portfolio-add-row{flex-wrap:wrap}.portfolio-add-row .stock-search{flex-basis:100%}.panel-tools{flex-wrap:wrap}}
 
 .frontier-history{margin-top:22px}.unavailable-window{opacity:.6}.history-details{margin-top:14px;color:var(--muted);font-size:14px}.history-details summary{cursor:pointer}.history-details table{margin-top:12px}.frontier-history .panel-head{flex-wrap:wrap;gap:12px}
+
+.weight-history{margin-top:22px}.weight-history .panel-head{flex-wrap:wrap;gap:12px}.weight-history .table-scroll{margin-top:12px}.weight-history td,.weight-history th{white-space:nowrap}
