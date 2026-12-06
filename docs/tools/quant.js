@@ -45,7 +45,7 @@ function distribution(values,count=30){
 }
 // Enumerate active sets (at most 8 assets). Each feasible face solves the
 // convex minimum-variance problem with fully invested, nonnegative weights.
-function efficientFrontier(rr,rf=.04,count=81){
+function efficientFrontier(rr,rf=.04,count=81,includeLower=false){
  const n=rr.length;if(!n||n>8||rr.some(a=>a.length!==rr[0].length||a.length<3||a.some(x=>!Number.isFinite(x))))throw Error('Use 1–8 assets with at least three shared daily returns.');
  const mu=rr.map(a=>mean(a)*252),cov=rr.map(a=>rr.map(b=>covariance(a,b)*252));
  const ridge=Math.max(1e-12,Math.max(...cov.map((row,i)=>row[i]))*1e-10);
@@ -65,7 +65,9 @@ function efficientFrontier(rr,rf=.04,count=81){
  let best=frontier.filter(p=>p.sharpe!==null).reduce((a,b)=>!a||b.sharpe>a.sharpe?b:a,null);
  // Refine the maximum-Sharpe location between the adjacent plotted targets.
  if(best&&frontier.length>2){const k=frontier.indexOf(best);let lo=frontier[Math.max(0,k-1)].ret,hi=frontier[Math.min(frontier.length-1,k+1)].ret;for(let i=0;i<32;i++){const x=at(lo+(hi-lo)/3),y=at(hi-(hi-lo)/3);if(!x||!y)break;if(x.sharpe>best.sharpe)best=x;if(y.sharpe>best.sharpe)best=y;if(x.sharpe<y.sharpe)lo=x.ret;else hi=y.ret}}
- return{points:frontier,minVariance:min,maxSharpe:best,means:mu,covariance:cov};
+ const lower=[];
+ if(includeLower&&min.ret-Math.min(...mu)>1e-10){const low=Math.min(...mu);for(let i=0;i<count-1;i++){const p=at(low+(min.ret-low)*i/(count-1));if(p)lower.push(p)}lower.push(min)}
+ return{points:frontier,lower,minVariance:min,maxSharpe:best,means:mu,covariance:cov};
 }
 function trailingFrontiers(series,end,years=[15,10,5,3,1],rf=.04){
  if(!series.length)return{end:null,windows:[]};
