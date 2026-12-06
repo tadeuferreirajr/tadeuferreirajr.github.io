@@ -26,5 +26,20 @@ function portfolio(assetReturns,weights){if(Math.abs(weights.reduce((a,b)=>a+b,0
 function riskContributions(rr,weights){const p=portfolio(rr,weights),v=variance(p);return weights.map((w,i)=>v?w*covariance(rr[i],p)/v:0)}
 function sampledPortfolios(rr,rf=.04,count=650){const random=rng(16),n=rr.length,m=rr.map(mean),cov=rr.map(a=>rr.map(b=>covariance(a,b))),out=[];for(let k=0;k<count+n+1;k++){let w=k<n?Array.from({length:n},(_,i)=>i===k?1:0):k===n?Array(n).fill(1/n):Array.from({length:n},()=>-Math.log(random()));const sum=w.reduce((a,b)=>a+b,0);w=w.map(v=>v/sum);const ret=w.reduce((s,x,i)=>s+x*m[i],0)*252;let v=0;for(let i=0;i<n;i++)for(let j=0;j<n;j++)v+=w[i]*w[j]*cov[i][j]*252;const vol=Math.sqrt(Math.max(0,v));out.push({w,ret,vol,sharpe:vol?(ret-rf)/vol:0})}return out}
 function simulate({r,initial,years,paths=600,mode='bootstrap',mu=.07,vol=.16,seed=9}){const random=rng(seed),steps=Math.round(years*252),stride=Math.max(1,Math.ceil(steps/120)),snapshots=[],final=[],selected=[];for(let k=0;k<paths;k++){let value=initial,trace=[value],idx=1;for(let t=1;t<=steps;t++){value*=mode==='bootstrap'?1+r[Math.floor(random()*r.length)]:Math.exp((mu-.5*vol*vol)/252+vol/Math.sqrt(252)*normal(random));if(t%stride===0||t===steps){trace.push(value);idx++}}final.push(value);if(k<16)selected.push(trace);trace.forEach((v,j)=>{(snapshots[j]??=[]).push(v)})}const low=snapshots.map(a=>quantile(a,.1)),mid=snapshots.map(a=>quantile(a,.5)),high=snapshots.map(a=>quantile(a,.9));return{low,mid,high,final,selected,loss:final.filter(x=>x<initial).length/paths}}
-const api={mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
+function periodStart(end,preset){
+ if(preset==='custom')return null;
+ const match=/^(\d+)(m|y)$/.exec(preset);if(!match)throw Error('Unknown period');
+ const [year,month,day]=end.split('-').map(Number),months=Number(match[1])*(match[2]==='y'?12:1),anchor=new Date(Date.UTC(year,month-1-months,1));
+ const lastDay=new Date(Date.UTC(anchor.getUTCFullYear(),anchor.getUTCMonth()+1,0)).getUTCDate();
+ anchor.setUTCDate(Math.min(day,lastDay));return anchor.toISOString().slice(0,10);
+}
+function distribution(values,count=30){
+ const mu=mean(values),sigma=std(values);let min=Math.min(...values),max=Math.max(...values);
+ if(max===min){min-=.005;max+=.005}const width=(max-min)/count,bins=Array(count).fill(0);
+ values.forEach(v=>bins[Math.min(count-1,Math.max(0,Math.floor((v-min)/width)))]++);
+ const density=bins.map(n=>n/(values.length*width));
+ const normal=Array.from({length:201},(_,i)=>{const x=min+(max-min)*i/200;return{x,y:sigma>0?Math.exp(-.5*((x-mu)/sigma)**2)/(sigma*Math.sqrt(2*Math.PI)):0}});
+ return{mu,sigma,min,max,width,bins,density,normal};
+}
+const api={mean,variance,std,covariance,quantile,rng,normal,returns,wealth,drawdowns,stats,historical,demo,parseCSV,portfolio,riskContributions,sampledPortfolios,simulate,periodStart,distribution};if(typeof module!=='undefined')module.exports=api;root.Quant=api;
 })(typeof window!=='undefined'?window:globalThis);

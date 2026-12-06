@@ -16,10 +16,17 @@ GitHub Pages serves the static `docs/` directory on `main`. All calculations run
 
 ## Data
 
-The workbench defaults to the existing VTI and GLD daily adjusted-price CSVs under `data/portfolio-construction/`, aligned on shared dates. It uses a committed snapshot, **not a live feed**. Its observation period appears in the interface. Users may import daily same-currency CSVs locally; no uploaded user data is sent to a server or persisted.
+The compressed SQLite database is `data/market/market.sqlite.gz`. It stores daily closing prices, dividend-adjusted closing prices and volume for current S&P 500 constituents, plus VTI and GLD, with up to 20 years of available history. `docs/tools/data/catalog.json` records actual coverage and download failures. JSON files under `docs/tools/data/prices/` are read-only browser exports. No file upload is offered.
 
-Rebuild the workbench snapshot: `python scripts/build_daily_prices.py`.
-Rebuild the original monthly dataset: `python scripts/build_monthly_returns.py`.
+Data source: Yahoo Finance through yfinance. Constituent source: datasets/s-and-p-500-companies. This is a historical snapshot, not live quotes or historical index membership. Current-constituent selection creates survivorship bias. Shorter listing histories are retained as-is; missing prices are not filled.
+
+The Refresh market database GitHub Actions workflow supports manual refresh. A pipeline-code push bootstraps an empty database or retries missing symbols. It commits the compressed database and exports using the repository-scoped GitHub Actions token. No scheduled automation or external secret is configured.
+
+Local refresh: `pip install -r scripts/market-requirements.txt` then `python scripts/update_market_data.py`. Use `--missing-only` to retry unavailable symbols without redownloading successful histories. Use `--tickers AES TECH` for a targeted refresh. The uncompressed local working database is ignored under `.cache/`. Delete that cache before running if intentionally rebuilding from the last committed compressed snapshot.
+
+Period filters apply across all four tools. The asset price chart supports Close and dividend-adjusted Close. Return analytics always use adjusted prices. Histogram bars and the fitted normal curve share a probability-density scale.
+
+Rebuild the original monthly frontier dataset: `python scripts/build_monthly_returns.py`.
 
 ## Checks
 

@@ -92,7 +92,7 @@ def export_database(db, assets, start, end, timestamp):
 
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('--tickers', nargs='*'); parser.add_argument('--as-of', default=date.today().isoformat()); parser.add_argument('--batch-size', type=int, default=35)
+    parser=argparse.ArgumentParser(); parser.add_argument('--tickers', nargs='*'); parser.add_argument('--as-of', default=date.today().isoformat()); parser.add_argument('--batch-size', type=int, default=35); parser.add_argument('--missing-only', action='store_true')
     args=parser.parse_args(); end=date.fromisoformat(args.as_of)
     try: start=end.replace(year=end.year-20)
     except ValueError: start=end.replace(year=end.year-20,day=28)
@@ -101,11 +101,11 @@ def main():
     db=connect();db.execute('UPDATE assets SET sp500=0')
     for a in assets:
         db.execute('INSERT INTO assets(symbol,name,sector,sp500) VALUES (?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET name=excluded.name,sector=excluded.sector,sp500=excluded.sp500',(a['symbol'],a['name'],a['sector'],a['sp500']))
-    db.commit(); wanted=[a for a in assets if not args.tickers or a['symbol'] in args.tickers]
+    db.commit(); wanted=[a for a in assets if (not args.tickers or a['symbol'] in args.tickers) and (not args.missing_only or db.execute('SELECT COUNT(*) FROM prices WHERE symbol=?',(a['symbol'],)).fetchone()[0]<2)]
     print(f'Downloading {len(wanted)} symbols from {start} through {end} with yfinance {yf.__version__}',flush=True)
     for offset in range(0,len(wanted),args.batch_size):
         batch=wanted[offset:offset+args.batch_size];symbols=[a['symbol'] for a in batch]
-        frame=yf.download(symbols,start=start.isoformat(),end=(end+timedelta(days=1)).isoformat(),interval='1d',auto_adjust=False,back_adjust=False,actions=False,threads=4,group_by='ticker',progress=False,timeout=25)
+        frame=yf.download(symbols,start=start.isoformat(),end=(end+timedelta(days=1)).isoformat(),interval='1d',auto_adjust=False,back_adjust=False,actions=False,threads=False if args.missing_only else 4,group_by='ticker',progress=False,timeout=25)
         success=0
         for a in batch:
             symbol=a['symbol']

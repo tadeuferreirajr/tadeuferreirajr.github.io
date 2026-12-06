@@ -25,7 +25,12 @@ jobs:
           cache-dependency-path: scripts/market-requirements.txt
       - run: pip install -r scripts/market-requirements.txt
       - name: Download adjusted daily histories and build SQLite database
-        run: python -u scripts/update_market_data.py
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ -f data/market/market.sqlite.gz ]; then
+            python -u scripts/update_market_data.py --missing-only
+          else
+            python -u scripts/update_market_data.py
+          fi
       - name: Check database integrity
         run: |
           python - <<'PY'

@@ -22,3 +22,7 @@ assert.deepEqual(snapshot.names,['VTI','GLD']);assert.equal(snapshot.dates.lengt
 const source=Object.fromEntries(fs.readFileSync(require('node:path').join(__dirname,'../data/portfolio-construction/VTI.csv'),'utf8').trim().split(/\r?\n/).slice(1).map(line=>line.split(',')));
 snapshot.dates.forEach((d,i)=>near(snapshot.prices[0][i],Number(source[d])));
 console.log('Passed: aligned historical data matches repository source.');
+
+assert.equal(Q.periodStart('2024-03-31','1m'),'2024-02-29');assert.equal(Q.periodStart('2025-03-31','1m'),'2025-02-28');assert.equal(Q.periodStart('2024-02-29','1y'),'2023-02-28');assert.equal(Q.periodStart('2026-11-13','3m'),'2026-08-13');assert.equal(Q.periodStart('2026-11-13','10y'),'2016-11-13');
+const dist=Q.distribution([-.03,-.01,0,.01,.03]);near(dist.density.reduce((a,b)=>a+b,0)*dist.width,1);near(dist.mu,0);near(dist.normal[100].y,1/(dist.sigma*Math.sqrt(2*Math.PI)));assert.ok(Q.distribution([0,0,0]).density.every(Number.isFinite));
+console.log('Passed: calendar period boundaries, leap years, histogram density and fitted normal scaling.');
